@@ -13,6 +13,7 @@ public static class AppInfo
 
     public const string PcgToolsUrl = "https://github.com/DaBlick/PCG-Tools";
     public const string ShopUrl = "https://keyboard-sounds.com";
+    public const string ContactUrl = "https://keyboard-sounds.com/pages/contact";
     public const string ImprintUrl = "https://keyboard-sounds.com/policies/legal-notice";
     public const string PrivacyUrl = "https://keyboard-sounds.com/policies/privacy-policy";
 }

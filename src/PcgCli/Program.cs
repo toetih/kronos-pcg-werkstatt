@@ -370,7 +370,8 @@ public static partial class Program
         foreach (var combi in all.Combis)
         {
             var info = PackCheck.Analyze(pcg, new[] { combi.Id });
-            Console.WriteLine($"{combi.Id};{combi.Name};{info.Programs.Count};{(info.UserSamples ? "ja" : "")};{string.Join(" ", info.Exs)}");
+            var missing = PackCheck.MissingOf(combi);
+            Console.WriteLine($"{combi.Id};{combi.Name};{info.Programs.Count};{(info.UserSamples ? "ja" : "")};{string.Join(" ", info.Exs)}{(missing.Count > 0 ? ";FEHLT: " + string.Join(" ", missing) : "")}");
         }
 
         return 0;

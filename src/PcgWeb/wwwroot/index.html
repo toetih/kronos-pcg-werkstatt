@@ -268,6 +268,9 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent);
 .error { border: 1px solid var(--bad); background: var(--bad-soft); border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 6px; }
 .error strong { color: var(--bad); }
 .error ul { margin: 0; padding-left: 18px; font-size: .86rem; }
+.error a { color: inherit; font-weight: 600; }
+.error details summary { cursor: pointer; font-size: .86rem; color: var(--muted); }
+.error details ul { margin-top: 6px; font-family: var(--font-mono); font-size: .8rem; }
 .namefield { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .namefield input { font: 500 .92rem var(--font-mono); padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); min-width: 0; width: 100%; max-width: 360px; }
 .sortgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 12px 14px; }
@@ -362,6 +365,9 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent);
 .assist .pick-list label { display: grid; grid-template-columns: 22px 64px minmax(0, 1fr); gap: 8px; align-items: center; padding: 8px 12px; min-height: 40px; cursor: pointer; }
 .assist .pick-list li + li { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
 .assist .pick-list .pid { font: 600 .82rem var(--font-mono); color: var(--accent); }
+.assist .pick-list li.off label { cursor: default; color: var(--muted); }
+.assist .pick-list li.off .pid { color: var(--free); }
+.assist .pick-list small { display: block; font-size: .8rem; color: var(--warn); }
 .assist .samples-box { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--accent); border-radius: 9px; background: var(--accent-soft); }
 .assist .samples-box .mode { justify-self: start; }
 .assist .samples-box .filecard, .assist .samples-box .error { background: var(--panel); }

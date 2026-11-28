@@ -109,14 +109,30 @@ public partial class AssistantView
         try
         {
             _info = PackCheck.Analyze(_pack.Pcg);
-            _allCombis = _info.Combis.Select(combi => (combi.Id, combi.Name.Trim())).ToList();
-            _chosen = new HashSet<string>(_allCombis.Select(combi => combi.Id));
+            // Combis, deren Sounds im Paket fehlen, kommen ans Ende der Liste und lassen sich nicht wählen.
+            _incomplete = PackCheck.MissingSounds(_pack.Pcg);
+            _allCombis = _info.Combis.Select(combi => (combi.Id, combi.Name.Trim())).OrderBy(combi => _incomplete.ContainsKey(combi.Id)).ToList();
+            _chosen = new HashSet<string>(_allCombis.Where(combi => !_incomplete.ContainsKey(combi.Id)).Select(combi => combi.Id));
             if (_info.Combis.Count == 0 && _info.Programs.Count == 0)
             {
                 _packError = T("In dieser Datei sind keine Sounds.", "There are no sounds in this file.");
                 _info = null;
             }
-            else if (_info.UserSamples && _packKsc != null)
+            else if (_allCombis.Count > 0 && _chosen.Count == 0)
+            {
+                _packError = _allCombis.Count == 1
+                    ? T($"Dieses Paket ist unvollständig: Die Combi „{_allCombis[0].Name}“ braucht Sounds, die in der Datei fehlen. Bitte das Paket neu herunterladen oder beim Anbieter nachfragen.",
+                        $"This pack is incomplete: the Combi “{_allCombis[0].Name}” needs sounds that are missing from the file. Please download the pack again or ask the seller.")
+                    : T("Dieses Paket ist unvollständig: Allen Combis fehlen Sounds, die nicht in der Datei stecken. Bitte das Paket neu herunterladen oder beim Anbieter nachfragen.",
+                        "This pack is incomplete: all Combis need sounds that are not in the file. Please download the pack again or ask the seller.");
+                _info = null;
+            }
+            else if (_incomplete.Count > 0)
+            {
+                _info = PackCheck.Analyze(_pack.Pcg, _chosen);
+            }
+
+            if (_info != null && _info.UserSamples && _packKsc != null)
             {
                 _packSamples = SampleAttach.Inspect(_info.Programs, _packKsc);
             }
@@ -137,8 +153,16 @@ public partial class AssistantView
     private List<(string Id, string Name)> _allCombis = new();
     private HashSet<string> _chosen = new();
 
+    /// <summary>Combis, die Sounds brauchen, die im Paket leer sind (Platz → Anzahl). Sie lassen sich nicht einfügen.</summary>
+    private Dictionary<string, int> _incomplete = new();
+
     private void ToggleCombi(string id)
     {
+        if (_incomplete.ContainsKey(id))
+        {
+            return;
+        }
+
         if (!_chosen.Remove(id))
         {
             _chosen.Add(id);
@@ -149,7 +173,7 @@ public partial class AssistantView
 
     private void ChooseAll(bool all)
     {
-        _chosen = all ? new HashSet<string>(_allCombis.Select(combi => combi.Id)) : new HashSet<string>();
+        _chosen = all ? new HashSet<string>(_allCombis.Where(combi => !_incomplete.ContainsKey(combi.Id)).Select(combi => combi.Id)) : new HashSet<string>();
         ChosenChanged();
     }
 
@@ -239,6 +263,7 @@ public partial class AssistantView
         _packSamples = null;
         _allCombis = new();
         _chosen = new();
+        _incomplete = new();
         _info = null;
         _packError = null;
         _mineError = null;

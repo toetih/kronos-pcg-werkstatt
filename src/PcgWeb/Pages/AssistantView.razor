@@ -26,7 +26,7 @@
                     <div class="pick">
                         <div class="pick-head">
                             <strong>@T("Was soll eingefügt werden?", "What do you want to add?")</strong>
-                            <span>@(T($"{_chosen.Count} von {_allCombis.Count} Combis", $"{_chosen.Count} of {_allCombis.Count} Combis"))
+                            <span>@(T($"{_chosen.Count} von {_allCombis.Count - _incomplete.Count} Combis", $"{_chosen.Count} of {_allCombis.Count - _incomplete.Count} Combis"))
                                 <button class="link" type="button" @onclick="() => ChooseAll(true)">@T("Alle", "All")</button>
                                 <button class="link" type="button" @onclick="() => ChooseAll(false)">@T("Keine", "None")</button></span>
                         </div>
@@ -34,10 +34,24 @@
                             @foreach (var combi in _allCombis)
                             {
                                 var id = combi.Id;
-                                <li><label><input type="checkbox" checked="@_chosen.Contains(id)" @onchange="() => ToggleCombi(id)" />
-                                    <span class="pid">@id</span><span>@combi.Name</span></label></li>
+                                if (_incomplete.TryGetValue(id, out var gone))
+                                {
+                                    <li class="off"><label><input type="checkbox" disabled />
+                                        <span class="pid">@id</span><span>@combi.Name <small>@(gone == 1 ? T("1 Sound fehlt im Paket", "1 sound is missing from the pack") : T($"{gone} Sounds fehlen im Paket", $"{gone} sounds are missing from the pack"))</small></span></label></li>
+                                }
+                                else
+                                {
+                                    <li><label><input type="checkbox" checked="@_chosen.Contains(id)" @onchange="() => ToggleCombi(id)" />
+                                        <span class="pid">@id</span><span>@combi.Name</span></label></li>
+                                }
                             }
                         </ul>
+                        @if (_incomplete.Count > 0)
+                        {
+                            <p class="hint">@(_incomplete.Count == 1
+                                ? T("1 Combi ist ausgegraut: Ihre Sounds stecken nicht in diesem Paket. Sie gehört zu einem anderen Paket.", "1 Combi is greyed out: its sounds are not in this pack. It belongs to a different pack.")
+                                : T($"{_incomplete.Count} Combis sind ausgegraut: Ihre Sounds stecken nicht in diesem Paket. Sie gehören zu anderen Paketen.", $"{_incomplete.Count} Combis are greyed out: their sounds are not in this pack. They belong to other packs."))</p>
+                        }
                     </div>
                 }
                 <ul class="checks">
@@ -327,8 +341,30 @@
             @if (!OfferCoversError && (_error ?? _previewError) is { } problem)
             {
                 <div class="error">
-                    <strong>@problem.Message</strong>
-                    @if (problem.Problems.Count > 0)
+                    @if (problem.IsVerification)
+                    {
+                        @* Sicherheitsprüfung: in einfachen Worten erklären, die technischen Zeilen nur aufklappbar zeigen. *@
+                        <strong>@T("Das Einfügen wurde gestoppt. Es wurde nichts gespeichert, deine Dateien sind unverändert.", "Adding was stopped. Nothing was saved, your files are unchanged.")</strong>
+                        <span>@T("Die Werkstatt prüft vor dem Speichern, ob die Combi in deiner neuen Datei genau die Sounds aus dem Paket spielt. Das wäre hier nicht der Fall gewesen.", "Before saving, the toolbox checks that the Combi in your new file plays exactly the sounds from the pack. That would not have been the case here.")</span>
+                        <span>@T("Was du tun kannst: Lade das Paket noch einmal herunter und versuch es erneut. Klappt es wieder nicht, ", "What you can do: download the pack again and retry. If it still fails, ")<a href="@AppInfo.ContactUrl" target="_blank" rel="noopener">@T("schreib uns", "contact us")</a>@T(" und schick die Einzelheiten unten mit.", " and include the details below.")</span>
+                    }
+                    else
+                    {
+                        <strong>@problem.Message</strong>
+                    }
+                    @if (problem.Problems.Count > 0 && problem.IsVerification)
+                    {
+                        <details>
+                            <summary>@T("Einzelheiten für den Support", "Details for support")</summary>
+                            <ul>
+                                @foreach (var line in problem.Problems.Take(8))
+                                {
+                                    <li>@line</li>
+                                }
+                            </ul>
+                        </details>
+                    }
+                    else if (problem.Problems.Count > 0)
                     {
                         <ul>
                             @foreach (var line in problem.Problems.Take(8))

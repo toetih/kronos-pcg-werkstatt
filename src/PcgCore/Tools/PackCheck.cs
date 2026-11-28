@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using PcgTools.Model.Common.Synth.MemoryAndFactory;
 using PcgTools.Model.Common.Synth.Meta;
+using PcgTools.Model.Common.Synth.OldParameters;
 using PcgTools.Model.Common.Synth.PatchCombis;
 using PcgTools.Model.Common.Synth.PatchPrograms;
 
@@ -39,6 +40,23 @@ namespace KronosPcg.Tools
 
             return new PackInfo(combis, programs, userSamples, exs.Select(number => $"EXs{number}").ToList());
         }
+
+        /// <summary>
+        /// Sounds, die eine Combi spielt, die in ihrer Datei aber leer sind (Plätze der Programs). So sehen ältere Pakete
+        /// aus, die alle Combis eines Sets enthalten, aber nur die Sounds für einen Song. Stumme Timbres zählen nicht.
+        /// </summary>
+        public static List<string> MissingOf(ICombi combi) =>
+            combi.Timbres.TimbresCollection
+                .Where(timbre => timbre.UsedProgramBank != null && timbre.UsedProgram != null && timbre.UsedProgramBank.IsLoaded &&
+                                 timbre.UsedProgramBank.Type != BankType.EType.Gm && timbre.UsedProgram.IsEmptyOrInit &&
+                                 (string)timbre.GetParam(ParameterNames.TimbreParameterName.Status)?.Value != "Off")
+                .Select(timbre => timbre.UsedProgram.Id).Distinct().ToList();
+
+        /// <summary>Unvollständige Combis einer Datei: Combi-Platz → Anzahl der fehlenden Sounds.</summary>
+        public static Dictionary<string, int> MissingSounds(IPcgMemory pcg) =>
+            Loaded(pcg.CombiBanks).Cast<ICombi>().Where(combi => !combi.IsEmptyOrInit)
+                .Select(combi => (combi.Id, Count: MissingOf(combi).Count)).Where(item => item.Count > 0)
+                .ToDictionary(item => item.Id, item => item.Count);
 
         /// <summary>
         /// Zonen eines Programs ansehen (je Oszillator 8 Zonen zu 22 Bytes ab 2774, zweiter Oszillator 466 Bytes weiter;

@@ -86,6 +86,12 @@ namespace KronosPcg.Tools
         /// <summary>Wenn Sounds keinen Platz gefunden haben: wie viele je Art ("Combi", "HD-1", "EXi"). Sonst leer.</summary>
         public IReadOnlyDictionary<string, int> MissingByType { get; init; } = new Dictionary<string, int>();
 
+        /// <summary>
+        /// Die Sicherheitsprüfung hat angeschlagen (Ergebnis entspräche nicht genau der Quelle). Die Zeilen in
+        /// <see cref="Problems"/> sind dann technische Einzelheiten, die Oberfläche erklärt den Fall in einfachen Worten.
+        /// </summary>
+        public bool IsVerification { get; init; }
+
         public CopyException(string message, IEnumerable<string> problems = null) : base(message)
         {
             Problems = (problems ?? Enumerable.Empty<string>()).ToList();
@@ -119,6 +125,18 @@ namespace KronosPcg.Tools
             var combis = request.Combis.Select(id => PcgFiles.FindPatch(source.CombiBanks, id)).Cast<ICombi>()
                 .Where(combi => !combi.IsEmptyOrInit).ToList();
             var programs = request.Programs.Select(id => PcgFiles.FindPatch(source.ProgramBanks, id)).Cast<IProgram>().ToList();
+
+            // Combis, deren Sounds in der Quelle leer sind, würden im Ziel falsche Sounds spielen: gleich klar ablehnen.
+            var incomplete = combis.Select(combi => (Combi: combi, Missing: PackCheck.MissingOf(combi))).Where(item => item.Missing.Count > 0).ToList();
+            if (incomplete.Count > 0)
+            {
+                throw new CopyException(
+                    Lang.T("Die Quelldatei enthält nicht alle Sounds dieser Combis. Sie gehören zu einem anderen Paket.",
+                        "The source file does not contain all sounds of these Combis. They belong to a different pack."),
+                    incomplete.Select(item => Lang.T(
+                        $"{item.Combi.Id} „{item.Combi.Name.Trim()}“ spielt {(item.Missing.Count == 1 ? "einen Platz, der" : "Plätze, die")} in der Quelle leer {(item.Missing.Count == 1 ? "ist" : "sind")}: {string.Join(", ", item.Missing)}",
+                        $"{item.Combi.Id} “{item.Combi.Name.Trim()}” plays {(item.Missing.Count == 1 ? "a slot that is" : "slots that are")} empty in the source: {string.Join(", ", item.Missing)}")));
+            }
             if (combis.Count == 0 && programs.Count == 0 && request.Renames.Count == 0 && request.RenamesBySource.Count == 0 &&
                 request.Deletes.Count == 0)
             {
@@ -264,7 +282,8 @@ namespace KronosPcg.Tools
             problems.AddRange(Verify.ProgramCopies(copiedPrograms));
             if (problems.Count > 0)
             {
-                throw new CopyException(Lang.T("Prüfung vor dem Speichern fehlgeschlagen.", "Check before saving failed."), problems);
+                throw new CopyException(Lang.T("Sicherheitsprüfung vor dem Speichern: Das Ergebnis würde nicht genau der Quelle entsprechen. Es wurde nichts gespeichert.",
+                    "Safety check before saving: the result would not match the source exactly. Nothing was saved."), problems) { IsVerification = true };
             }
 
             // Umbenennen erst nach der Prüfung der Kopien; die Gegenprobe vergleicht bei umbenannten Sounds nur die Daten.
@@ -338,7 +357,7 @@ namespace KronosPcg.Tools
             {
                 File.Delete(request.OutFile);
                 throw new CopyException(Lang.T("Gegenprobe nach dem Speichern fehlgeschlagen. Die neue Datei wurde wieder gelöscht.",
-                    "Verification after saving failed. The new file was deleted again."), reloadProblems);
+                    "Verification after saving failed. The new file was deleted again."), reloadProblems) { IsVerification = true };
             }
 
             return result;
