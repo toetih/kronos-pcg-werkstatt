@@ -58,6 +58,14 @@ public static class WebFiles
         var path = NewPath("pcg");
         try
         {
+            // Hier geht nur eine PCG. Ein ZIP-Paket (mit Samples) gehört in „Sound einfügen“, Schritt 1.
+            if (file.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new PackFileException(T(
+                    $"„{file.Name}“ ist ein ZIP. Hier wird eine PCG-Datei erwartet. Ein Sound-Paket als ZIP, auch mit Samples, wählst du im Reiter „Sound einfügen“ in Schritt 1.",
+                    $"“{file.Name}” is a ZIP. A PCG file is expected here. Choose a sound pack as a ZIP, including samples, in the “Add a sound” tab, step 1."));
+            }
+
             if (file.Size > MaxFileSize)
             {
                 throw new InvalidDataException(T("Die Datei ist zu groß für eine PCG.", "The file is too large for a PCG."));
@@ -90,6 +98,16 @@ public static class WebFiles
             slot.Pcg = PcgFiles.Load(path);
             slot.Path = path;
             slot.Name = file.Name;
+        }
+        catch (PackFileException exception)
+        {
+            slot.Error = exception.Message;
+        }
+        catch (NotSupportedException)
+        {
+            // Meldung aus PCG Tools ("Unsupported format"): Die Datei ist keine PCG.
+            slot.Error = T($"„{file.Name}“ ist keine PCG-Datei. Hier wird die Datei mit der Endung .PCG erwartet.",
+                $"“{file.Name}” is not a PCG file. The file ending in .PCG is expected here.");
         }
         catch (Exception exception)
         {
