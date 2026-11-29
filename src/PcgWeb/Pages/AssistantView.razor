@@ -86,65 +86,106 @@
     else if (_step == 2)
     {
         <section class="card" aria-labelledby="as2">
-            <h2 id="as2">@T("Jetzt deine eigene Kronos-Datei", "Now your own Kronos file")</h2>
-            <p class="lead">@T("Die PCG mit deinen Sounds. Sie bleibt unverändert. Am Ende bekommst du eine neue Datei: deine Sounds plus das neue Paket.", "The PCG with your sounds. It stays unchanged. At the end you get a new file: your sounds plus the new pack.")</p>
-            @if (_mine.Pcg != null)
+            <h2 id="as2">@T("Jetzt deine eigenen Kronos-Dateien", "Now your own Kronos files")</h2>
+            <p class="lead">@T("Deine Sounds, so wie du sie am Kronos gesichert hast. Sie bleiben unverändert. Am Ende bekommst du neue Dateien: deine Sounds plus das neue Paket.", "Your sounds, as you saved them on the Kronos. They stay unchanged. At the end you get new files: your sounds plus the new pack.")</p>
+            @if (_mine.Pcg != null && !_mineBusy)
             {
                 <div class="filecard"><span class="icon">PCG</span><span class="name">@_mine.Name</span><span class="meta">@MineMeta()</span></div>
                 @if (_mineError != null)
                 {
                     <div class="error"><strong>@T("Das passt nicht", "That doesn’t fit")</strong><span>@_mineError</span></div>
                 }
-                <div><button class="link" type="button" @onclick="ResetMine">@T("Andere Datei wählen", "Choose another file")</button></div>
                 @if (HasSamples && _mineError == null)
                 {
                     <div class="samples-box">
-                        <strong>@T("Dieses Paket bringt Samples mit. Hast du schon eigene Samples im Kronos?", "This pack comes with samples. Do you already have samples of your own in the Kronos?")</strong>
-                        <span class="mode">
-                            <button type="button" aria-pressed="@P(!_wantOwnBank)" @onclick="() => SetWantOwnBank(false)">@T("Nein", "No")</button>
-                            <button type="button" aria-pressed="@P(_wantOwnBank)" @onclick="() => SetWantOwnBank(true)">@T("Ja, eine eigene Sample-Bank", "Yes, my own sample bank")</button>
-                        </span>
-                        @if (!_wantOwnBank)
+                        @if (_bankState == BankState.Found && _ownBank != null)
                         {
-                            <p class="hint">@T("Dann bekommst du die Samples des Pakets als fertige Sample-Bank dazu.", "Then you get the pack’s samples as a ready-made sample bank.")</p>
-                        }
-                        else if (_ownBank != null)
-                        {
+                            <strong>@T("Deine eigenen Samples sind dabei", "Your own samples are included")</strong>
                             <div class="filecard"><span class="icon">KSC</span><span class="name">@_ownBank.Name</span>
                                 <span class="meta">@_ownBank.Multisamples Multisamples · @_ownBank.Note</span></div>
-                            <div><button class="link" type="button" @onclick="ResetOwnBank">@T("Andere Sample-Bank wählen", "Choose another sample bank")</button></div>
+                            <p class="hint">@T("Die Samples des Pakets werden hinten an deine Sample-Bank gehängt. Deine Samples behalten ihre Nummern, es wird nichts überschrieben.", "The pack’s samples are appended to the end of your sample bank. Your samples keep their numbers, nothing is overwritten.")</p>
+                        }
+                        else if (_bankState == BankState.None)
+                        {
+                            <strong>@T("Keine eigenen Samples nötig", "No samples of your own needed")</strong>
+                            <p class="hint">@T("Deine Sounds nutzen keine eigenen Samples. Du bekommst die Samples des Pakets als fertige Sample-Bank dazu.", "Your sounds don’t use samples of your own. You get the pack’s samples as a ready-made sample bank.")</p>
                         }
                         else
                         {
-                            <p class="hint">@T("Die neuen Samples werden hinten an deine Sample-Bank gehängt. Deine vorhandenen Samples behalten ihre Nummern, es wird nichts überschrieben.", "The new samples are appended to the end of your sample bank. Your existing samples keep their numbers, nothing is overwritten.")</p>
+                            @* Die Auswahlknöpfe bleiben beim Lesen im Dokument (nur versteckt): Der Browser liest die Dateien über sie. *@
+                            <strong>@T("Deine Sample-Bank fehlt noch", "Your sample bank is still missing")</strong>
+                            <p class="hint">@T("Deine Sounds nutzen eigene Samples. Damit sie erhalten bleiben, braucht die Werkstatt deine Sample-Bank: die .KSC, die „…_UserBank.KSC“ und den Sample-Ordner mit gleichem Namen. Wähle den Ordner, in dem sie liegen.", "Your sounds use samples of your own. To keep them, the toolbox needs your sample bank: the .KSC, the “…_UserBank.KSC” and the sample folder with the same name. Choose the folder they are in.")</p>
                             @if (_ownStatus != null)
                             {
                                 <p class="hint">@_ownStatus</p>
                                 <div class="progress busy"><div></div></div>
                             }
                             <div class="actions" hidden="@(_ownStatus != null)">
-                                <MultiPicker Label="@T("Ordner mit deinen Samples wählen", "Choose the folder with your samples")" Folder="true" OnFiles="LoadOwnBank" />
-                                <MultiPicker Label="@T("Nur die zwei KSC-Dateien wählen (iPad)", "Choose only the two KSC files (iPad)")" OnFiles="LoadOwnBank" />
+                                <MultiPicker Label="@T("Ordner mit deiner Sample-Bank wählen", "Choose the folder with your sample bank")" Folder="true" OnFiles="AddOwnBank" />
+                                <MultiPicker Label="@T("Dateien wählen (iPad)", "Choose files (iPad)")" OnFiles="AddOwnBank" />
                             </div>
-                            <p class="hint">@T("Am einfachsten: den Ordner wählen, in dem deine .KSC, die „…_UserBank.KSC“ und der Sample-Ordner liegen. Dann bekommst du ein vollständiges Paket zurück.", "Easiest: choose the folder that holds your .KSC, the “…_UserBank.KSC” and the sample folder. Then you get a complete package back.")</p>
-                            @if (_ownError != null)
-                            {
-                                <div class="error"><strong>@T("Das passt nicht", "That doesn’t fit")</strong><span>@_ownError</span></div>
-                            }
+                            <div hidden="@(_ownStatus != null)"><button class="link" type="button" @onclick="WithoutOwnBank">@T("Ich habe keine eigenen Samples im Kronos", "I have no samples of my own in the Kronos")</button></div>
+                        }
+                        @if (_ownError != null)
+                        {
+                            <div class="error"><strong>@T("Das passt nicht", "That doesn’t fit")</strong><span>@_ownError</span></div>
                         }
                     </div>
                 }
+                <div><button class="link" type="button" @onclick="ResetMine">@T("Andere Dateien wählen", "Choose other files")</button></div>
             }
-            else
-            {
-                <LoadArea Slot="_mine" Text="@T("Deine PCG (.PCG) auswählen", "Choose your PCG (.PCG)")" OnFile="LoadMine" />
+            @* Auswahl und Ablagefeld bleiben im Dokument (nur versteckt), solange Schritt 2 offen ist: Der Browser liest die
+               gewählten Dateien über diese Elemente, auch die Sample-Bank nach dem Laden der PCG. *@
+            <div hidden="@(_mine.Pcg != null && !_mineBusy)">
+                @if (_mineChoices != null && !_mineBusy)
+                {
+                    <div class="pick">
+                        <strong>@T("In deiner Auswahl liegen mehrere PCGs. Welche ist deine aktuelle?", "There are several PCGs in your selection. Which one is your current one?")</strong>
+                        <ul class="pick-list">
+                            @foreach (var choice in _mineChoices)
+                            {
+                                var file = choice.File;
+                                <li><button class="pcg-choice" type="button" @onclick="() => ChooseMine(file)"><span class="pid">PCG</span><span>@choice.Path</span></button></li>
+                            }
+                        </ul>
+                        <div><button class="link" type="button" @onclick="ResetMine">@T("Andere Dateien wählen", "Choose other files")</button></div>
+                    </div>
+                }
+                <div class="drop" hidden="@(_mineChoices != null && !_mineBusy)">
+                    @if (_mine.Status != null)
+                    {
+                        <SlotProgress Slot="_mine" />
+                    }
+                    else if (_ownStatus != null)
+                    {
+                        <p>@_ownStatus</p>
+                        <div class="progress busy"><div></div></div>
+                    }
+                    else
+                    {
+                        <p>@T("Wähle den Ordner, in den du am Kronos gesichert hast. Darin liegt deine .PCG und, wenn du eigene Samples hast, die .KSC-Dateien und der Sample-Ordner. Was davon gebraucht wird, erkennt die Werkstatt selbst.", "Choose the folder you saved to on the Kronos. It holds your .PCG and, if you have samples of your own, the .KSC files and the sample folder. The toolbox works out by itself what it needs.")</p>
+                    }
+                    <div class="actions" hidden="@(_mineBusy)">
+                        <MultiPicker Label="@T("Ordner wählen", "Choose folder")" Folder="true" Primary="true" OnFiles="LoadMine" />
+                        <MultiPicker Label="@T("Dateien wählen", "Choose files")" OnFiles="LoadMine" />
+                    </div>
+                    <p class="hint" hidden="@(_mineBusy)">@T("Am iPad „Dateien wählen“: deine .PCG und, wenn du eigene Samples hast, die beiden .KSC-Dateien.", "On the iPad use “Choose files”: your .PCG and, if you have samples of your own, both .KSC files.")</p>
+                    @if (_minePickError != null)
+                    {
+                        <p style="color:var(--bad)">@_minePickError</p>
+                    }
+                    else if (_mine.Error != null && _mine.Status == null)
+                    {
+                        <p style="color:var(--bad)">@_mine.Error</p>
+                    }
+                </div>
                 @if (English)
                 {
                     <div class="howto"><strong>No file on your computer yet?</strong> This is how you get it from the Kronos:
                         <ol>
                             <li>Plug a USB stick into the Kronos.</li>
                             <li>Disk mode → Save → choose “Save All” and save to the USB stick. This saves your sounds and your own samples together. (Or separately: “Save PCG” with all banks checked, plus “Save Sampling Data” if you have your own samples.)</li>
-                            <li>Plug the USB stick into your computer or iPad and choose the .PCG file here.</li>
+                            <li>Plug the USB stick into your computer and choose the folder here. On the iPad: choose the files.</li>
                         </ol>
                     </div>
                 }
@@ -154,11 +195,11 @@
                         <ol>
                             <li>USB-Stick in den Kronos stecken.</li>
                             <li>Disk-Modus → Save → „Save All“ wählen und auf den Stick speichern. Damit sind deine Sounds und deine eigenen Samples zusammen gesichert. (Oder einzeln: „Save PCG“ mit allen Bänken, dazu „Save Sampling Data“, wenn du eigene Samples hast.)</li>
-                            <li>Stick an den Rechner oder ans iPad, die .PCG-Datei hier auswählen.</li>
+                            <li>Stick an den Rechner, hier den Ordner wählen. Am iPad: die Dateien wählen.</li>
                         </ol>
                     </div>
                 }
-            }
+            </div>
             <div class="nav"><button class="link" type="button" @onclick="Back">@T("Zurück", "Back")</button>
                 <button class="primary" type="button" disabled="@(!MineReady)" @onclick="Next">@T("Weiter", "Next")</button></div>
         </section>

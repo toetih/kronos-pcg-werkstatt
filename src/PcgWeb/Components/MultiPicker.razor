@@ -3,7 +3,7 @@
    auseinandergehalten werden. *@
 @inject IJSRuntime JS
 <span class="picker">
-    <button class="secondary" type="button" tabindex="-1">@Label</button>
+    <button class="@(Primary ? "primary" : "secondary")" type="button" tabindex="-1">@Label</button>
     @if (Folder)
     {
         <InputFile @ref="_input" OnChange="Changed" multiple webkitdirectory aria-label="@Label" />
@@ -17,6 +17,7 @@
 @code {
     [Parameter] public string Label { get; set; }
     [Parameter] public bool Folder { get; set; }
+    [Parameter] public bool Primary { get; set; }
     [Parameter] public EventCallback<PickedFiles> OnFiles { get; set; }
 
     private InputFile _input;

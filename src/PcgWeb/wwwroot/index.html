@@ -367,6 +367,9 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent);
 .assist .pick-list label { display: grid; grid-template-columns: 22px 64px minmax(0, 1fr); gap: 8px; align-items: center; padding: 8px 12px; min-height: 40px; cursor: pointer; }
 .assist .pick-list li + li { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
 .assist .pick-list .pid { font: 600 .82rem var(--font-mono); color: var(--accent); }
+.assist .pick-list .pcg-choice { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; align-items: center; width: 100%; padding: 10px 12px; min-height: 44px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.assist .pick-list .pcg-choice:hover { background: var(--accent-soft); }
+.assist .drop .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 .assist .pick-list li.off label { cursor: default; color: var(--muted); }
 .assist .pick-list li.off .pid { color: var(--free); }
 .assist .pick-list small { display: block; font-size: .8rem; color: var(--warn); }

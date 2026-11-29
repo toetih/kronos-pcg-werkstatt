@@ -19,7 +19,7 @@ public partial class AssistantView
     private const string CombiKind = "Combi";
     private static readonly string[] ProgramKinds = { "HD-1", "EXi" };
     /// <summary>Namen der vier Schritte in der gewählten Sprache.</summary>
-    private static string[] Steps => new[] { T("Sound-Paket", "Sound pack"), T("Deine PCG", "Your PCG"), T("Platz", "Slots"), T("Fertig", "Done") };
+    private static string[] Steps => new[] { T("Sound-Paket", "Sound pack"), T("Deine Dateien", "Your files"), T("Platz", "Slots"), T("Fertig", "Done") };
 
     private sealed record Check(bool Ok, string Text, string Detail = null);
 
@@ -37,7 +37,24 @@ public partial class AssistantView
     private string _packKsc;
     private SampleAttach.PackSamples _packSamples;
     private OwnBank _ownBank;
-    private bool _wantOwnBank;
+
+    // Schritt 2: Der Kunde wählt seine Kronos-Dateien (Ordner oder einzelne Dateien). Die Werkstatt sucht darin die PCG
+    // und, wenn das Paket Samples mitbringt, die Sample-Bank, die diese PCG nutzt.
+    private enum BankState { NotNeeded, Found, None, Missing }
+
+    private PickedFiles _minePicked;
+    private List<(IBrowserFile File, string Path)> _mineChoices;
+    private string _minePickError;
+    private BankState _bankState = BankState.NotNeeded;
+    private string _bankCheckedFor;
+    private bool _bankFromRound;
+
+    // Die eigene Sample-Bank wird gleich beim Wählen gelesen (der Browser kann die gewählten Dateien nur lesen, solange
+    // das Auswahlfeld besteht). Ob sie gebraucht wird, entscheidet später das Paket.
+    private bool _mineBusy;
+    private OwnBank _mineBank;
+    private bool _mineUsesBanks;
+    private bool _withoutBank;
     private string _ownStatus;
     private string _ownError;
     private SampleAttachResult _attached;
@@ -269,23 +286,80 @@ public partial class AssistantView
         _mineError = null;
     }
 
-    // ---------- Schritt 2: eigene PCG ----------
+    // ---------- Schritt 2: eigene Kronos-Dateien ----------
 
-    private async Task LoadMine(IBrowserFile file)
+    /// <summary>
+    /// Der Kunde wählt seinen Ordner (oder einzelne Dateien). Liegt genau eine PCG darin, wird sie geladen, bei
+    /// mehreren fragt die Seite nach. Mit der PCG wird auch gleich die Sample-Bank gelesen, die sie nutzt.
+    /// </summary>
+    private async Task LoadMine(PickedFiles picked)
+    {
+        ResetMine();
+        _minePicked = picked;
+        var pcgs = picked.All.Where(item => item.Path.EndsWith(".PCG", StringComparison.OrdinalIgnoreCase) &&
+                                            !Path.GetFileName(item.Path).StartsWith("._")).ToList();
+        if (pcgs.Count == 0)
+        {
+            _minePickError = picked.All.Any(item => item.Path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                ? T("Darin ist keine PCG, nur ein ZIP. Entpacke es am Rechner und wähle dann den entpackten Ordner.",
+                    "There is no PCG in there, only a ZIP. Unzip it on your computer and then choose the unzipped folder.")
+                : T("Darin ist keine PCG-Datei. Wähle den Ordner, in den du am Kronos gesichert hast (darin liegt deine .PCG).",
+                    "There is no PCG file in there. Choose the folder you saved to on the Kronos (it holds your .PCG).");
+            return;
+        }
+
+        if (pcgs.Count > 1)
+        {
+            _mineChoices = pcgs;
+            return;
+        }
+
+        await LoadMinePcg(pcgs[0].File);
+    }
+
+    private async Task ChooseMine(IBrowserFile file)
+    {
+        _mineChoices = null;
+        await LoadMinePcg(file);
+    }
+
+    private async Task LoadMinePcg(IBrowserFile file)
     {
         _mineError = null;
-        await WebFiles.LoadAsync(_mine, file, StateHasChanged, JS);
-        CheckFiles();
+        _mineBusy = true;
+        try
+        {
+            await WebFiles.LoadAsync(_mine, file, StateHasChanged, JS);
+            CheckFiles();
+            if (_mine.Pcg != null && _mineError == null)
+            {
+                await ReadMineBank(_minePicked, false);
+            }
+        }
+        finally
+        {
+            _mineBusy = false;
+        }
+
+        CheckOwnBank();
     }
 
     private void ResetMine()
     {
         _mine = new PcgSlot();
         _mineError = null;
+        _minePicked = null;
+        _mineChoices = null;
+        _minePickError = null;
+        _mineBusy = false;
+        _mineBank = null;
+        _mineUsesBanks = false;
+        _withoutBank = false;
+        _bankState = BankState.NotNeeded;
+        _bankCheckedFor = null;
+        _bankFromRound = false;
         ResetOwnBank();
     }
-
-    // ---------- Schritt 2b: eigene Sample-Bank ----------
 
     private void ResetOwnBank()
     {
@@ -296,75 +370,50 @@ public partial class AssistantView
         _ownStatus = null;
     }
 
-    private void SetWantOwnBank(bool value)
-    {
-        _wantOwnBank = value;
-        if (!value)
-        {
-            ResetOwnBank();
-        }
-    }
-
     /// <summary>
-    /// Liest die Sample-Bank des Kunden: mindestens die KSC und die _UserBank.KSC (zwei kleine Textdateien). Sind auch
-    /// die Multisamples und Samples dabei (ganzer Ordner gewählt), wird das Ergebnis ein vollständiges Paket.
+    /// Sucht in der Auswahl die Sample-Bank der PCG: zuerst eine KSC, deren Kennung die PCG nutzt, sonst eine KSC mit
+    /// dem Namen der PCG (so speichert „Save All“), und liest sie samt Samples.
     /// </summary>
-    private async Task LoadOwnBank(PickedFiles picked)
+    /// <param name="explicitChoice">Der Kunde hat die Bank gezielt nachgereicht: dann auch sagen, wenn sie nicht passt.</param>
+    private async Task ReadMineBank(PickedFiles picked, bool explicitChoice)
     {
-        ResetOwnBank();
+        _ownError = null;
+        var used = SampleAttach.UsedBanks(Loaded(_mine.Pcg.ProgramBanks).Cast<IProgram>().Where(program => !program.IsEmptyOrInit).ToList())
+            .ToDictionary(pair => pair.Key.ToLowerInvariant(), pair => pair.Value);
+        _mineUsesBanks = used.Count > 0;
+        if (picked == null || !picked.All.Any(item => item.Path.EndsWith(".KSC", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (explicitChoice)
+            {
+                _ownError = T("In dieser Auswahl ist keine .KSC einer Sample-Bank.", "There is no .KSC of a sample bank in this selection.");
+            }
+
+            return;
+        }
+
         try
         {
+            _ownStatus = T("Deine Sample-Bank wird gesucht …", "Looking for your sample bank …");
+            StateHasChanged();
             var banks = await WebFiles.ReadBanksAsync(picked, WebFiles.NewPath("bank")[..^4]);
-            if (banks.Count == 0)
+            var mineName = Path.GetFileNameWithoutExtension(_mine.Name ?? "");
+            bool SameName(WebFiles.PickedBank bank) => string.Equals(bank.Name, mineName, StringComparison.OrdinalIgnoreCase);
+            var bank = banks.Where(candidate => used.ContainsKey(candidate.Id.ToLowerInvariant()))
+                           .OrderByDescending(SameName).ThenByDescending(candidate => used[candidate.Id.ToLowerInvariant()])
+                           .FirstOrDefault()
+                       ?? banks.FirstOrDefault(SameName)
+                       ?? (explicitChoice && !_mineUsesBanks ? banks.FirstOrDefault() : null);
+            if (bank != null)
             {
-                _ownError = T("Darin ist keine KSC einer eigenen Sample-Bank. Wähle den Ordner (oder die Dateien), in dem deine .KSC und die „…_UserBank.KSC“ liegen.",
-                    "There is no KSC of a sample bank of your own in there. Choose the folder (or the files) that holds your .KSC and the “…_UserBank.KSC”.");
-                return;
+                _mineBank = await ReadBank(picked, bank);
             }
-
-            var bank = banks[0];
-            if (!bank.HasUserBank)
+            else if (explicitChoice)
             {
-                _ownError = T($"Zu „{bank.Name}.KSC“ fehlt die Datei „{bank.Name}_UserBank.KSC“. Der Kronos legt sie beim Speichern daneben. Bitte beide wählen.",
-                    $"The file “{bank.Name}_UserBank.KSC” that belongs to “{bank.Name}.KSC” is missing. The Kronos puts it next to the KSC when saving. Please choose both.");
-                return;
+                _ownError = banks.Count == 0
+                    ? T("In dieser Auswahl ist keine .KSC einer Sample-Bank.", "There is no .KSC of a sample bank in this selection.")
+                    : T($"Die Sample-Bank „{banks[0].Name}“ nutzt deine PCG nicht. Wähle die, mit der du am Kronos gesichert hast.",
+                        $"Your PCG does not use the sample bank “{banks[0].Name}”. Choose the one you saved with on the Kronos.");
             }
-
-            var note = banks.Count > 1
-                ? T($"Mehrere Sample-Bänke gefunden, genommen wird „{bank.Name}“ (die größte). ", $"Found several sample banks; using “{bank.Name}” (the largest). ")
-                : "";
-            var samples = WebFiles.BankSamples(picked, bank);
-            var complete = false;
-            if (samples.Count == 0)
-            {
-                note += T("Ohne Sample-Ordner gewählt: Du bekommst die neuen Dateien zum Dazukopieren in deinen Sample-Ordner.",
-                          "Chosen without the sample folder: you get the new files to copy into your sample folder.");
-            }
-            else if (samples.Sum(sample => sample.File.Size) > MaxOwnSampleBytes)
-            {
-                note += T($"Dein Sample-Ordner ist groß ({Megabytes(samples.Sum(sample => sample.File.Size))}). Du bekommst deshalb nur die neuen Dateien zum Dazukopieren.",
-                          $"Your sample folder is large ({Megabytes(samples.Sum(sample => sample.File.Size))}). So you only get the new files to copy into it.");
-            }
-            else
-            {
-                var bankDir = Path.Combine(Path.GetDirectoryName(bank.KscPath)!, bank.Name);
-                for (var index = 0; index < samples.Count; index++)
-                {
-                    if (index % 5 == 0)
-                    {
-                        _ownStatus = T($"Deine Samples werden gelesen … {index + 1}/{samples.Count}", $"Reading your samples … {index + 1}/{samples.Count}");
-                        StateHasChanged();
-                    }
-
-                    await WebFiles.CopyAsync(samples[index].File, Path.Combine(bankDir, samples[index].Rel));
-                }
-
-                complete = true;
-                note += T($"{samples.Count} Sample-Dateien gelesen: Du bekommst am Ende ein vollständiges Paket.",
-                          $"Read {samples.Count} sample files: you get a complete package at the end.");
-            }
-
-            _ownBank = new OwnBank(Path.GetDirectoryName(bank.KscPath), bank.KscPath, bank.Name, bank.Multisamples, complete, complete ? samples.Count : 0, note);
         }
         catch (Exception exception)
         {
@@ -374,6 +423,106 @@ public partial class AssistantView
         {
             _ownStatus = null;
         }
+    }
+
+    /// <summary>
+    /// Entscheidet, ob und welche Sample-Bank gebraucht wird (ohne Dateien zu lesen): Bringt das Paket Samples mit,
+    /// werden sie an die eigene Bank gehängt; hat der Kunde keine, bekommt er die Bank des Pakets.
+    /// </summary>
+    private void CheckOwnBank()
+    {
+        if (_mine.Pcg == null || _mineError != null || _pack.Pcg == null)
+        {
+            return;
+        }
+
+        _bankCheckedFor = _pack.Path;
+        if (_bankFromRound)
+        {
+            // Sample-Bank aus dem vorigen Durchgang: Das nächste Paket wird daran angehängt.
+            _bankState = HasSamples ? BankState.Found : BankState.NotNeeded;
+            return;
+        }
+
+        _sampleBankDir = null;
+        _sampleBankName = null;
+        _ownBank = null;
+        if (!HasSamples)
+        {
+            _bankState = BankState.NotNeeded;
+        }
+        else if (_mineBank != null && !_withoutBank)
+        {
+            _ownBank = _mineBank;
+            _bankState = BankState.Found;
+        }
+        else
+        {
+            _bankState = _mineUsesBanks && !_withoutBank ? BankState.Missing : BankState.None;
+        }
+    }
+
+    /// <summary>Kunde reicht die Sample-Bank nach, weil sie in der ersten Auswahl fehlte.</summary>
+    private async Task AddOwnBank(PickedFiles picked)
+    {
+        await ReadMineBank(picked, true);
+        CheckOwnBank();
+    }
+
+    /// <summary>Kunde hat keine eigenen Samples (z. B. alte Verweise in der PCG): Paket-Bank wird wie ohne eigene Samples mitgeliefert.</summary>
+    private void WithoutOwnBank()
+    {
+        _withoutBank = true;
+        _ownError = null;
+        CheckOwnBank();
+    }
+
+    /// <summary>
+    /// Liest eine Sample-Bank: KSC und _UserBank.KSC, dazu die Samples, wenn sie mit gewählt wurden (dann wird das
+    /// Ergebnis ein vollständiges Paket; sonst bekommt der Kunde nur die neuen Dateien zum Dazukopieren).
+    /// </summary>
+    private async Task<OwnBank> ReadBank(PickedFiles picked, WebFiles.PickedBank bank)
+    {
+        if (!bank.HasUserBank)
+        {
+            _ownError = T($"Zu „{bank.Name}.KSC“ fehlt die Datei „{bank.Name}_UserBank.KSC“. Der Kronos legt sie beim Speichern daneben. Bitte mit auswählen.",
+                $"The file “{bank.Name}_UserBank.KSC” that belongs to “{bank.Name}.KSC” is missing. The Kronos puts it next to the KSC when saving. Please include it.");
+            return null;
+        }
+
+        var samples = WebFiles.BankSamples(picked, bank);
+        var complete = false;
+        string note;
+        if (samples.Count == 0)
+        {
+            note = T("Ohne Sample-Ordner gewählt: Du bekommst die neuen Dateien zum Dazukopieren in deinen Sample-Ordner.",
+                     "Chosen without the sample folder: you get the new files to copy into your sample folder.");
+        }
+        else if (samples.Sum(sample => sample.File.Size) > MaxOwnSampleBytes)
+        {
+            note = T($"Dein Sample-Ordner ist groß ({Megabytes(samples.Sum(sample => sample.File.Size))}). Du bekommst deshalb nur die neuen Dateien zum Dazukopieren.",
+                     $"Your sample folder is large ({Megabytes(samples.Sum(sample => sample.File.Size))}). So you only get the new files to copy into it.");
+        }
+        else
+        {
+            var bankDir = Path.Combine(Path.GetDirectoryName(bank.KscPath)!, bank.Name);
+            for (var index = 0; index < samples.Count; index++)
+            {
+                if (index % 5 == 0)
+                {
+                    _ownStatus = T($"Deine Samples werden gelesen … {index + 1}/{samples.Count}", $"Reading your samples … {index + 1}/{samples.Count}");
+                    StateHasChanged();
+                }
+
+                await WebFiles.CopyAsync(samples[index].File, Path.Combine(bankDir, samples[index].Rel));
+            }
+
+            complete = true;
+            note = T($"{samples.Count} Sample-Dateien gelesen: Du bekommst am Ende ein vollständiges Paket.",
+                     $"Read {samples.Count} sample files: you get a complete package at the end.");
+        }
+
+        return new OwnBank(Path.GetDirectoryName(bank.KscPath), bank.KscPath, bank.Name, bank.Multisamples, complete, complete ? samples.Count : 0, note);
     }
 
     /// <summary>Gleiche Datei zweimal oder unterschiedliche Kronos-Versionen abfangen.</summary>
@@ -415,8 +564,8 @@ public partial class AssistantView
         }
     }
 
-    private bool MineReady => _mine.Pcg != null && _mineError == null && _ownStatus == null &&
-                              (!HasSamples || !_wantOwnBank || _ownBank != null);
+    private bool MineReady => _mine.Pcg != null && !_mineBusy && _mineError == null && _ownStatus == null && _mine.Status == null &&
+                              (!HasSamples || _bankState is BankState.Found or BankState.None);
 
     private string MineMeta()
     {
@@ -720,7 +869,7 @@ public partial class AssistantView
 
     // ---------- Navigation ----------
 
-    private void Next()
+    private async Task Next()
     {
         if (_step == 2)
         {
@@ -730,6 +879,13 @@ public partial class AssistantView
         }
 
         _step++;
+        if (_step == 2 && _mine.Pcg != null && _bankCheckedFor != _pack.Path)
+        {
+            // Anderes Paket als beim letzten Mal: Ob eine Sample-Bank gebraucht wird, neu prüfen.
+            CheckOwnBank();
+        }
+
+        await Task.CompletedTask;
     }
 
     private void Back()
@@ -1045,8 +1201,11 @@ public partial class AssistantView
             _ownBank = new OwnBank(_sampleBankDir, ksc, _sampleBankName, SampleAttach.BankInfo(ksc)?.Multisamples ?? 0, complete,
                 _zipFiles.Count, T("Sample-Bank aus dem vorigen Durchgang, das nächste Paket wird daran angehängt.",
                     "Sample bank from the previous round; the next pack is appended to it."));
-            _wantOwnBank = true;
+            _bankFromRound = true;
         }
+
+        // Beim nächsten Paket wird neu geprüft, ob eine Sample-Bank gebraucht wird (die erste Auswahl bleibt dafür erhalten).
+        _bankCheckedFor = null;
 
         _attached = null;
         _zipFiles = null;
@@ -1061,7 +1220,6 @@ public partial class AssistantView
     {
         ResetPack();
         ResetMine();
-        _wantOwnBank = false;
         _attached = null;
         _zipFiles = null;
         _result = null;
