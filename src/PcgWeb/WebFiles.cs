@@ -12,6 +12,21 @@ public static class WebFiles
     private const long MaxFileSize = 200L * 1024 * 1024;
     private static int _counter;
 
+    /// <summary>Fehler beim Einlesen eines Pakets, dessen Meldung schon in einfachen Worten für Kunden geschrieben ist.</summary>
+    private sealed class PackFileException : Exception
+    {
+        public PackFileException(string message) : base(message)
+        {
+        }
+    }
+
+    private static string Megabytes(long bytes) => $"{(bytes + 512 * 1024) / (1024 * 1024)} MB";
+
+    /// <summary>Ausweg, wenn ein ZIP nicht geht: am Rechner entpacken und den Ordner wählen.</summary>
+    private static string UnzipHint => T(
+        "So geht es: Entpacke das ZIP am Rechner (Windows: Rechtsklick → „Alle extrahieren“, Mac: Doppelklick) und wähle dann unten „Paket-Ordner wählen“ und dort den entpackten Ordner.",
+        "Here is how: unzip it on your computer (Windows: right-click → “Extract All”, Mac: double-click), then choose “Choose the pack folder” below and select the unzipped folder.");
+
     /// <summary>
     /// Höchstlänge aller Namen, die die Werkstatt vergibt (PCG, KSC, Sample-Ordner; ohne Endung). Der Kronos verträgt
     /// höchstens 76 Zeichen für den ganzen Pfad einer Datei; mit 16 Zeichen bleibt auch für Samples in Unterordnern Luft.
@@ -89,6 +104,12 @@ public static class WebFiles
     /// <summary>Kopiert eine gewählte Datei in den Speicher der Seite (ohne sie auszuwerten).</summary>
     public static async Task CopyAsync(IBrowserFile file, string path)
     {
+        if (file.Size > MaxFileSize)
+        {
+            throw new IOException(T($"„{file.Name}“ ist mit {Megabytes(file.Size)} zu groß für die Werkstatt im Browser (höchstens {Megabytes(MaxFileSize)} je Datei).",
+                $"“{file.Name}” is too large for the toolbox in the browser ({Megabytes(file.Size)}, at most {Megabytes(MaxFileSize)} per file)."));
+        }
+
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await using var input = file.OpenReadStream(MaxFileSize);
         await using var output = File.Create(path);
@@ -172,6 +193,13 @@ public static class WebFiles
         string ksc = null;
         try
         {
+            if (file.Size > MaxFileSize)
+            {
+                throw new PackFileException(T(
+                    $"„{file.Name}“ ist mit {Megabytes(file.Size)} zu groß, um es hier im Browser zu entpacken (höchstens {Megabytes(MaxFileSize)}). {UnzipHint}",
+                    $"“{file.Name}” is too large to unzip here in the browser ({Megabytes(file.Size)}, at most {Megabytes(MaxFileSize)}). {UnzipHint}"));
+            }
+
             var dir = $"/tmp/paket-{++_counter}";
             var zipPath = dir + ".zip";
             await CopyAsync(file, zipPath);
@@ -179,7 +207,19 @@ public static class WebFiles
             refresh();
             await js.InvokeVoidAsync("pcgPaint");
 
-            using (var zip = ZipFile.OpenRead(zipPath))
+            ZipArchive opened;
+            try
+            {
+                opened = ZipFile.OpenRead(zipPath);
+            }
+            catch (InvalidDataException)
+            {
+                throw new PackFileException(T(
+                    $"„{file.Name}“ lässt sich nicht als ZIP öffnen. Entweder ist der Download nicht vollständig (dann bitte noch einmal herunterladen) oder es ist ein anderes Archiv, zum Beispiel RAR oder 7z. {UnzipHint}",
+                    $"“{file.Name}” cannot be opened as a ZIP. Either the download is incomplete (please download it again) or it is a different archive, such as RAR or 7z. {UnzipHint}"));
+            }
+
+            using (var zip = opened)
             {
                 var entries = zip.Entries.Where(entry => entry.Name.Length > 0 && !entry.FullName.StartsWith("__MACOSX") && !entry.Name.StartsWith("._")).ToList();
                 if (entries.Count > 5000 || entries.Sum(entry => entry.Length) > MaxFileSize * 2)
@@ -196,17 +236,36 @@ public static class WebFiles
                     }
 
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    entry.ExtractToFile(target, true);
+                    try
+                    {
+                        entry.ExtractToFile(target, true);
+                    }
+                    catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
+                    {
+                        // Unbekanntes Kompressionsverfahren oder beschädigter Eintrag
+                        throw new PackFileException(T(
+                            $"„{file.Name}“ ist mit einem Verfahren gepackt, das der Browser nicht entpacken kann, oder beschädigt. {UnzipHint}",
+                            $"“{file.Name}” was packed with a method the browser cannot unpack, or it is damaged. {UnzipHint}"));
+                    }
                 }
             }
 
             File.Delete(zipPath);
             var pcgs = Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Where(path => path.EndsWith(".PCG", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (pcgs.Count == 0 && Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Any(path => path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new PackFileException(T(
+                    $"In „{file.Name}“ steckt ein weiteres ZIP statt der Paket-Dateien. Entpacke „{file.Name}“ am Rechner und wähle hier das ZIP, das darin liegt.",
+                    $"“{file.Name}” contains another ZIP instead of the pack files. Unzip “{file.Name}” on your computer and choose the ZIP inside it here."));
+            }
+
             if (pcgs.Count != 1)
             {
-                throw new InvalidDataException(pcgs.Count == 0
-                    ? T("Im ZIP ist keine PCG.", "There is no PCG in the ZIP.")
-                    : T("Im ZIP sind mehrere PCGs. Ein Sound-Paket hat genau eine.", "There are several PCGs in the ZIP. A sound pack has exactly one."));
+                throw new PackFileException(pcgs.Count == 0
+                    ? T($"In „{file.Name}“ ist keine PCG. Ein Sound-Paket für den Kronos enthält genau eine PCG-Datei.",
+                        $"There is no PCG in “{file.Name}”. A Kronos sound pack contains exactly one PCG file.")
+                    : T($"In „{file.Name}“ liegen mehrere PCGs ({string.Join(", ", pcgs.Select(Path.GetFileName))}). Entpacke das ZIP am Rechner und wähle unten mit „Paket-Ordner wählen“ den Ordner des Pakets, das du einfügen willst.",
+                        $"“{file.Name}” holds several PCGs ({string.Join(", ", pcgs.Select(Path.GetFileName))}). Unzip it on your computer and use “Choose the pack folder” below to select the folder of the pack you want to add."));
             }
 
             slot.Status = T("PCG wird ausgewertet …", "Analyzing the PCG …");
@@ -218,6 +277,10 @@ public static class WebFiles
             ksc = Directory.GetFiles(dir, "*", SearchOption.AllDirectories)
                 .Where(path => path.EndsWith(".KSC", StringComparison.OrdinalIgnoreCase) && !path.EndsWith("_UserBank.KSC", StringComparison.OrdinalIgnoreCase))
                 .FirstOrDefault(path => SampleAttach.BankInfo(path) != null);
+        }
+        catch (PackFileException exception)
+        {
+            slot.Error = exception.Message;
         }
         catch (Exception exception)
         {
@@ -254,9 +317,12 @@ public static class WebFiles
                     : T("In diesem Ordner liegen mehrere PCGs. Wähle den Ordner eines einzelnen Sound-Pakets.", "This folder holds several PCGs. Choose the folder of a single sound pack."));
             }
 
-            if (wanted.Count > 5000 || wanted.Sum(item => item.File.Size) > MaxFileSize * 2)
+            var folderBytes = wanted.Sum(item => item.File.Size);
+            if (wanted.Count > 5000 || folderBytes > MaxFileSize * 2)
             {
-                throw new InvalidDataException(T("Der Ordner ist zu groß für ein Sound-Paket.", "The folder is too large for a sound pack."));
+                throw new PackFileException(T(
+                    $"Der Ordner ist mit {Megabytes(folderBytes)} an Sounds und Samples zu groß für die Werkstatt im Browser (höchstens {Megabytes(MaxFileSize * 2)}). Bitte melde dich bei uns, wir helfen dir mit dem Paket weiter.",
+                    $"The folder holds {Megabytes(folderBytes)} of sounds and samples, too much for the toolbox in the browser (at most {Megabytes(MaxFileSize * 2)}). Please contact us and we will help you with the pack."));
             }
 
             var dir = $"/tmp/paket-{++_counter}";
@@ -287,6 +353,10 @@ public static class WebFiles
             ksc = Directory.GetFiles(Path.GetDirectoryName(pcgPath)!)
                 .Where(path => path.EndsWith(".KSC", StringComparison.OrdinalIgnoreCase) && !path.EndsWith("_UserBank.KSC", StringComparison.OrdinalIgnoreCase))
                 .FirstOrDefault(path => SampleAttach.BankInfo(path) != null);
+        }
+        catch (PackFileException exception)
+        {
+            slot.Error = exception.Message;
         }
         catch (Exception exception)
         {
