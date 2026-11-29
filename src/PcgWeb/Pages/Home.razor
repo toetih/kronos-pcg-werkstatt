@@ -39,6 +39,9 @@
 
     <div class="stack" hidden="@(_tab != Tab.Copy)">
 
+    @* Kurz sagen, wofür die Werkbank da ist, damit gekaufte Pakete mit Samples den Weg über „Sound einfügen“ nehmen. *@
+    <p class="hint werkbank-intro">@T("Für Profis: einzelne Sounds zwischen zwei PCGs übernehmen, umbenennen, löschen und aufräumen. Hier kommen nur die Sounds mit, keine Samples. Ein gekauftes Paket fügst du einfacher über ", "For experienced users: transfer single sounds between two PCGs, rename, delete and tidy up. Only the sounds come along here, no samples. A pack you bought is easier to add via ")<button class="link" type="button" @onclick="() => _tab = Tab.Insert">@T("„Sound einfügen“", "“Add a sound”")</button>@T(" ein, dort auch mit Samples.", ", where samples come along too.")</p>
+
     <div class="bench">
         @* ================= Quelle ================= *@
         <section class="pane" aria-label="@T("Quelle", "Source")">
@@ -79,7 +82,7 @@
             </div>
             @if (_source.Pcg == null)
             {
-                <LoadArea Slot="_source" Text="@T("Die PCG, aus der du Sounds holen willst, z. B. ein gekauftes Sound-Paket.", "The PCG you want to take sounds from, e.g. a sound pack you bought.")" OnFile="f => LoadFile(_source, f)" />
+                <LoadArea Slot="_source" Text="@T("Die PCG, aus der du Sounds holen willst, z. B. eine ältere Sicherung von dir.", "The PCG you want to take sounds from, e.g. an older backup of yours.")" OnFile="f => LoadFile(_source, f)" />
             }
             else
             {
@@ -509,6 +512,7 @@
                     {
                         <div class="warnbox" style="border-color:var(--accent);background:var(--panel)">
                             <strong style="color:var(--accent)">@T("Diese Sounds nutzen eigene Samples", "These sounds use your own samples")</strong>
+                            <span>@T("In der neuen Datei stecken nur die Sounds, nicht ihre Samples. Willst du die Sounds samt Samples in deine eigene PCG bringen, nimm ", "The new file holds only the sounds, not their samples. To bring the sounds into your own PCG together with their samples, use ")<button class="link" type="button" @onclick="() => _tab = Tab.Insert">@T("„Sound einfügen“", "“Add a sound”")</button>@T(". Dort werden die Samples an deine Sample-Bank angehängt.", ". There the samples are appended to your sample bank.")</span>
                             @if (_packBank is { } packBank)
                             {
                                 <span>@T($"Sample-Bank „{packBank.Name}“ gefunden: {packBank.Multisamples} Multisample(s), {packBank.Files} Sample-Datei(en), {packBank.Bytes / 1024} KB. Das Paket bekommt daraus eine eigene kleine Sample-Bank mit eigener Kennung.", $"Sample bank “{packBank.Name}” found: {packBank.Multisamples} Multisample(s), {packBank.Files} sample file(s), {packBank.Bytes / 1024} KB. From it, the pack gets its own small sample bank with its own ID.")</span>
