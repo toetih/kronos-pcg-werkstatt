@@ -244,8 +244,8 @@ public static class WebFiles
                     {
                         // Unbekanntes Kompressionsverfahren oder beschädigter Eintrag
                         throw new PackFileException(T(
-                            $"„{file.Name}“ ist mit einem Verfahren gepackt, das der Browser nicht entpacken kann, oder beschädigt. {UnzipHint}",
-                            $"“{file.Name}” was packed with a method the browser cannot unpack, or it is damaged. {UnzipHint}"));
+                            $"„{file.Name}“ ist mit einem Verfahren gepackt, das der Browser nicht entpacken kann, oder beschädigt. {UnzipHint} Meldet Windows beim Entpacken „ungültig“, nimm das kostenlose Programm 7-Zip (7-zip.org).",
+                            $"“{file.Name}” was packed with a method the browser cannot unpack, or it is damaged. {UnzipHint} If Windows reports the ZIP as invalid when unzipping, use the free program 7-Zip (7-zip.org)."));
                     }
                 }
             }
