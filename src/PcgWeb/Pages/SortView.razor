@@ -44,6 +44,17 @@
                     <button type="button" aria-pressed="@P(_order == PatchSorter.SortOrder.ESortOrderCategoryName)" @onclick="() => SetOrder(PatchSorter.SortOrder.ESortOrderCategoryName)">@T("Kategorie, dann Name", "Category, then name")</button>
                 </span>
             </div>
+            @* Suche nach Name oder Platz: blendet in „Vorher“ und „Nachher“ nur die passenden Zeilen ein. Ohne gewählte
+               Bank zeigt sie, in welchen Bänken der Name vorkommt. *@
+            <div class="ctrl-row">
+                <label class="lbl" for="sort-search">@T("Suchen", "Search")</label>
+                <input id="sort-search" class="search-input" type="search" value="@_search" @oninput="e => SetSearch(e.Value?.ToString())"
+                       placeholder="@T("Name oder Platz, z. B. Take on me", "Name or slot, e.g. Take on me")" autocomplete="off" />
+                @if (Searching && _banks.Count > 0)
+                {
+                    <span class="hint">@(_shown.Count == 1 ? T("1 Treffer", "1 match") : T($"{_shown.Count} Treffer", $"{_shown.Count} matches"))</span>
+                }
+            </div>
         }
     </div>
     @if (_file.Pcg == null)
@@ -58,11 +69,36 @@
     }
     else
     {
+        @if (Searching && _banks.Count == 0)
+        {
+            var hits = AllHits();
+            <div class="search-hits">
+                <div class="eyebrow" style="margin-bottom:6px">@(hits.Count == 0 ? T($"Kein Treffer für „{_search.Trim()}“", $"No match for “{_search.Trim()}”") : T("Gefunden in diesen Bänken", "Found in these banks"))</div>
+                @if (hits.Count > 0)
+                {
+                    <ul class="list boxed">
+                        @foreach (var hit in hits)
+                        {
+                            var bankId = ((IBank)hit.Parent).Id;
+                            <li class="row no-check">
+                                <span class="id">@hit.Id</span>
+                                <span class="name">@hit.Name</span>
+                                <span class="meta"><button class="link" type="button" @onclick="() => ToggleBank(bankId)">@T($"Bank {bankId} wählen", $"Choose bank {bankId}")</button></span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        }
+        else if (Searching && _shown.Count == 0)
+        {
+            <p class="hint" style="padding:12px 14px 0">@T($"Kein Treffer für „{_search.Trim()}“ in den gewählten Bänken.", $"No match for “{_search.Trim()}” in the selected banks.")</p>
+        }
         <div class="sortgrid">
             <div style="min-width:0">
                 <div class="eyebrow" style="margin-bottom:6px">@T("Vorher", "Before")</div>
                 <ul class="list boxed">
-                    <Virtualize Items="_plan" Context="row" ItemSize="42">
+                    <Virtualize Items="_shown" Context="row" ItemSize="42">
                         <li class="row no-check @(row.Before.IsEmptyOrInit ? "free" : "")">
                             <span class="id">@row.Place.Id</span>
                             <span class="name">@(row.Before.IsEmptyOrInit ? T("frei", "free") : row.Before.Name)</span>
@@ -74,7 +110,7 @@
             <div style="min-width:0">
                 <div class="eyebrow" style="margin-bottom:6px">@T("Nachher", "After")</div>
                 <ul class="list boxed">
-                    <Virtualize Items="_plan" Context="row" ItemSize="42">
+                    <Virtualize Items="_shown" Context="row" ItemSize="42">
                         <li class="row no-check @(row.After.IsEmptyOrInit ? "free" : "") @(row.Moves ? "moved" : "")">
                             <span class="id">@row.Place.Id</span>
                             <span class="name">@(row.After.IsEmptyOrInit ? T("frei", "free") : row.After.Name)</span>
@@ -185,6 +221,38 @@
 
     private int MovedCount => _plan.Count(row => row.Moves);
 
+    // Suche: gefilterte Zeilen der Vorschau (ohne Suchtext alle).
+    private string _search = "";
+    private List<Row> _shown = new();
+
+    private bool Searching => _search.Trim().Length > 0;
+
+    private void SetSearch(string value)
+    {
+        _search = value ?? "";
+        UpdateShown();
+    }
+
+    /// <summary>Trifft ein Name oder ein Platz (z. B. „U-B064“, auch ohne Bindestrich) den Suchtext?</summary>
+    private bool Hit(IPatch patch)
+    {
+        var query = _search.Trim();
+        if (patch.IsEmptyOrInit || query.Length == 0)
+        {
+            return false;
+        }
+
+        static string Compact(string text) => text.Replace("-", "").Replace(" ", "");
+        return patch.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+               Compact(patch.Id).Contains(Compact(query), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void UpdateShown() =>
+        _shown = Searching ? _plan.Where(row => Hit(row.Before) || Hit(row.After)).ToList() : _plan;
+
+    /// <summary>Treffer in allen Bänken dieser Art (wenn noch keine Bank gewählt ist), höchstens 50.</summary>
+    private List<IPatch> AllHits() => Banks().SelectMany(bank => bank.Patches).Where(Hit).Take(50).ToList();
+
     private static string P(bool value) => value ? "true" : "false";
 
     private static bool IsGm(IBank bank) => bank is IProgramBank programBank && programBank.Type == BankType.EType.Gm;
@@ -257,6 +325,7 @@
             ? new List<Row>()
             : PcgSorter.Plan(_kind, banks, _order).Select(item => new Row(item.Place, item.Place, item.Content))
                 .OrderBy(row => banks.IndexOf((IBank)row.Place.Parent)).ThenBy(row => row.Place.Index).ToList();
+        UpdateShown();
     }
 
     private void Clear()
