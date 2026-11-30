@@ -47,6 +47,18 @@ public static class Verify
                 }
 
                 var label = $"{copy.Id} Timbre {timbre + 1}";
+                if (expected != null && actual != null && !((IBank)expected.Parent).IsLoaded && !IsGm(expected))
+                {
+                    // Die Quelle (Teil-PCG) enthält diese Bank nicht: Die Kopie muss auf denselben Platz zeigen und spielt
+                    // dort den Sound des Ziels (bei Werks-Bänken den Werks-Sound des Kronos). Daten lassen sich nicht vergleichen.
+                    if (actual.Id != expected.Id)
+                    {
+                        problems.Add(Lang.T($"{label}: zeigt auf {actual.Id} statt {expected.Id}", $"{label}: points to {actual.Id} instead of {expected.Id}"));
+                    }
+
+                    continue;
+                }
+
                 if (expected == null || actual == null)
                 {
                     problems.Add(Lang.T($"{label}: Program fehlt", $"{label}: Program is missing"));

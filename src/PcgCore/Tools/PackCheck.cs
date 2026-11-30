@@ -45,12 +45,30 @@ namespace KronosPcg.Tools
         /// Sounds, die eine Combi spielt, die in ihrer Datei aber leer sind (Plätze der Programs). So sehen ältere Pakete
         /// aus, die alle Combis eines Sets enthalten, aber nur die Sounds für einen Song. Stumme Timbres zählen nicht.
         /// </summary>
+        /// <remarks>
+        /// Auch Sounds aus eigenen Bänken (U-…), die gar nicht in der Datei stecken (Teil-PCG), fehlen. Werks-Bänke (I-…)
+        /// dürfen fehlen: Die Combi spielt dann die Werks-Sounds auf dem Kronos des Kunden (siehe <see cref="FactoryOutside"/>).
+        /// </remarks>
         public static List<string> MissingOf(ICombi combi) =>
-            combi.Timbres.TimbresCollection
-                .Where(timbre => timbre.UsedProgramBank != null && timbre.UsedProgram != null && timbre.UsedProgramBank.IsLoaded &&
-                                 timbre.UsedProgramBank.Type != BankType.EType.Gm && timbre.UsedProgram.IsEmptyOrInit &&
-                                 (string)timbre.GetParam(ParameterNames.TimbreParameterName.Status)?.Value != "Off")
+            ActiveTimbres(combi)
+                .Where(timbre => timbre.UsedProgramBank.IsLoaded ? timbre.UsedProgram.IsEmptyOrInit : !IsFactoryBank(timbre.UsedProgramBank))
                 .Select(timbre => timbre.UsedProgram.Id).Distinct().ToList();
+
+        /// <summary>Werks-Sounds (Bänke I-…), die eine Combi spielt, die aber nicht in ihrer Datei stecken (Teil-PCG).</summary>
+        public static List<string> FactoryOutside(ICombi combi) =>
+            ActiveTimbres(combi)
+                .Where(timbre => !timbre.UsedProgramBank.IsLoaded && IsFactoryBank(timbre.UsedProgramBank))
+                .Select(timbre => timbre.UsedProgram.Id).Distinct().ToList();
+
+        /// <summary>Werks-Bank des Kronos (INT, „I-A“ … „I-G“): die hat jeder Kronos, auch wenn sie in einer Teil-PCG fehlt.</summary>
+        public static bool IsFactoryBank(IBank bank) => bank.Id.StartsWith("I-");
+
+        /// <summary>Timbres, die klingen (nicht „Off“), mit einem Program außerhalb der GM-Bank.</summary>
+        private static IEnumerable<ITimbre> ActiveTimbres(ICombi combi) =>
+            combi.Timbres.TimbresCollection
+                .Where(timbre => timbre.UsedProgramBank != null && timbre.UsedProgram != null &&
+                                 timbre.UsedProgramBank.Type != BankType.EType.Gm &&
+                                 (string)timbre.GetParam(ParameterNames.TimbreParameterName.Status)?.Value != "Off");
 
         /// <summary>Unvollständige Combis einer Datei: Combi-Platz → Anzahl der fehlenden Sounds.</summary>
         public static Dictionary<string, int> MissingSounds(IPcgMemory pcg) =>

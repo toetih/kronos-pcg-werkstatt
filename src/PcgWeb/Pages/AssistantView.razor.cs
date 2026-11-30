@@ -225,6 +225,16 @@ public partial class AssistantView
 
     private IEnumerable<Check> PackChecks()
     {
+        // Teil-PCG: Werks-Sounds, die nicht im Paket stecken, spielt die Combi vom Kronos des Kunden.
+        var factory = _info.Combis.SelectMany(PackCheck.FactoryOutside).Distinct().Count();
+        if (factory > 0)
+        {
+            yield return new Check(true,
+                T($"Nutzt {factory} Werks-{(factory == 1 ? "Sound" : "Sounds")} deines Kronos", $"Uses {factory} factory {(factory == 1 ? "sound" : "sounds")} of your Kronos"),
+                T("Sie stecken nicht im Paket. Die Combi spielt die Werks-Sounds auf deinem Kronos (Bänke I-A bis I-G). Hast du dort etwas überschrieben, klingt sie anders.",
+                  "They are not in the pack. The Combi plays the factory sounds on your Kronos (banks I-A to I-G). If you overwrote anything there, it will sound different."));
+        }
+
         if (!_info.UserSamples)
         {
             yield return new Check(true, T("Keine eigenen Samples nötig", "No extra samples needed"));

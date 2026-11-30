@@ -134,8 +134,8 @@ namespace KronosPcg.Tools
                     Lang.T("Die Quelldatei enthält nicht alle Sounds dieser Combis. Sie gehören zu einem anderen Paket.",
                         "The source file does not contain all sounds of these Combis. They belong to a different pack."),
                     incomplete.Select(item => Lang.T(
-                        $"{item.Combi.Id} „{item.Combi.Name.Trim()}“ spielt {(item.Missing.Count == 1 ? "einen Platz, der" : "Plätze, die")} in der Quelle leer {(item.Missing.Count == 1 ? "ist" : "sind")}: {string.Join(", ", item.Missing)}",
-                        $"{item.Combi.Id} “{item.Combi.Name.Trim()}” plays {(item.Missing.Count == 1 ? "a slot that is" : "slots that are")} empty in the source: {string.Join(", ", item.Missing)}")));
+                        $"{item.Combi.Id} „{item.Combi.Name.Trim()}“ spielt {(item.Missing.Count == 1 ? "einen Sound, der" : "Sounds, die")} in der Quelle {(item.Missing.Count == 1 ? "fehlt" : "fehlen")}: {string.Join(", ", item.Missing)}",
+                        $"{item.Combi.Id} “{item.Combi.Name.Trim()}” plays {(item.Missing.Count == 1 ? "a sound that is" : "sounds that are")} missing from the source: {string.Join(", ", item.Missing)}")));
             }
             if (combis.Count == 0 && programs.Count == 0 && request.Renames.Count == 0 && request.RenamesBySource.Count == 0 &&
                 request.Deletes.Count == 0)
@@ -184,6 +184,16 @@ namespace KronosPcg.Tools
 
             var copiedCombis = clipBoard.Combis.CopiedPatches.ToList();
             var copiedPrograms = clipBoard.Programs.SelectMany(group => group.CopiedPatches).ToList();
+
+            // Nie stillschweigend weglassen: Jede gewählte Combi muss in der Zwischenablage stehen.
+            var skipped = combis.Where(combi => copiedCombis.All(copy => copy.OriginalLocation.Id != combi.Id)).ToList();
+            if (skipped.Count > 0)
+            {
+                throw new CopyException(
+                    Lang.T($"{skipped.Count} Combi(s) konnten nicht übernommen werden. Es wurde nichts gespeichert.",
+                        $"{skipped.Count} Combi(s) could not be taken over. Nothing was saved."),
+                    skipped.Select(combi => $"{combi.Id} {combi.Name.Trim()}"));
+            }
             var filledBefore = new HashSet<IPatch>(target.ProgramBanks.BankCollection.SelectMany(bank => bank.Patches)
                 .Where(patch => !patch.IsEmptyOrInit));
 
@@ -437,7 +447,9 @@ namespace KronosPcg.Tools
         {
             var settings = Settings.Default;
             settings.CopyPaste_AutoExtendedSinglePatchSelectionPaste = false;
-            settings.CopyPaste_CopyIncompleteCombis = false;
+            // Combis aus Teil-PCGs, die Werks-Sounds (I-…) nutzen, die nicht in der Datei stecken, sollen mitkommen; ihre
+            // Verweise bleiben auf demselben Platz. Combis mit fehlenden eigenen Sounds lehnt Run vorher ab (PackCheck.MissingOf).
+            settings.CopyPaste_CopyIncompleteCombis = true;
             settings.CopyPaste_CopyIncompleteSetListSlots = false;
             settings.CopyPaste_CopyPatchesFromMasterFile = false;
             settings.CopyPaste_OverwriteFilledCombis = overwriteFilled;
