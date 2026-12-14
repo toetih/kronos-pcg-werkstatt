@@ -107,6 +107,40 @@ namespace KronosPcg.Tools
             return offsets;
         }
 
+        /// <summary>
+        /// Bank-Blöcke, deren Prüfsumme nicht stimmt (Byte +11 im Kopf = Summe der Daten modulo 256, wie der Kronos sie
+        /// schreibt). Unabhängige Gegenprobe zu PCG Tools: Eine Datei mit falscher Prüfsumme könnte der Kronos ablehnen.
+        /// </summary>
+        public static List<string> ChecksumErrors(byte[] content)
+        {
+            var checkedChunks = new HashSet<string> { "PBK1", "MBK1", "CBK1", "SBK1", "GLB1", "WBK1", "DBK1" };
+            var errors = new List<string>();
+            void Check(IEnumerable<Chunk> chunks)
+            {
+                foreach (var chunk in chunks)
+                {
+                    if (checkedChunks.Contains(chunk.Name))
+                    {
+                        var sum = 0;
+                        for (var index = chunk.BodyOffset; index < chunk.BodyOffset + chunk.Length; index++)
+                        {
+                            sum += content[index];
+                        }
+
+                        if ((byte)sum != content[chunk.Offset + 11])
+                        {
+                            errors.Add($"{chunk.Name} @{chunk.Offset:X}");
+                        }
+                    }
+
+                    Check(chunk.Children);
+                }
+            }
+
+            Check(ReadChunks(content, 16, content.Length));
+            return errors;
+        }
+
         private static List<Chunk> ReadChunks(byte[] content, int offset, int end)
         {
             var chunks = new List<Chunk>();

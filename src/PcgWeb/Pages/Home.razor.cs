@@ -875,7 +875,9 @@ public partial class Home
                 .Where(part => part.Item2.Count > 0).Select(part => $"{part.Item1} {string.Join(", ", part.Item2)}");
             _packageStatus = T($"{saved} Bänke im Paket: {string.Join(" · ", parts)}.", $"{saved} Banks in the pack: {string.Join(" · ", parts)}.") +
                              (samples == null ? "" : T($" Eigene Sample-Bank „{name}“ mit {samples.Multisamples.Count} Multisample(s), {samples.Samples} Sample-Datei(en).",
-                                 $" Own sample bank “{name}” with {samples.Multisamples.Count} Multisample(s), {samples.Samples} sample file(s)."));
+                                 $" Own sample bank “{name}” with {samples.Multisamples.Count} Multisample(s), {samples.Samples} sample file(s).")) +
+                             (_package.CleanedSlots.Count == 0 ? "" : T($" {_package.CleanedSlots.Count} leere Plätze enthielten noch Reste alter Sounds und wurden gesäubert, damit der Kronos keine unnötigen EXs oder Samples verlangt.",
+                                 $" {_package.CleanedSlots.Count} empty slots still held remains of old sounds and were cleaned, so the Kronos doesn't ask for unneeded EXs or samples."));
         }
         catch (CopyException exception)
         {

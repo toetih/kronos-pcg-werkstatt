@@ -262,6 +262,10 @@ public static partial class Program
         }
 
         Console.WriteLine($"Program-Bänke: {string.Join(", ", result.ProgramBanks)}");
+        if (result.CleanedSlots.Count > 0)
+        {
+            Console.WriteLine($"Gesäubert ({result.CleanedSlots.Count} leere Plätze mit Resten alter Sounds): {string.Join(", ", result.CleanedSlots)}");
+        }
         foreach (var entry in result.MissingPrograms)
         {
             Console.WriteLine($"  WARNUNG fehlt: {entry}");

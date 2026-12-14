@@ -42,6 +42,9 @@ namespace KronosPcg.Tools
         public SortedSet<string> MissingWaveSequences { get; } = new();
         public long Size { get; set; }
         public long OriginalSize { get; set; }
+
+        /// <summary>Leere Plätze, die Reste alter Sounds enthielten und gesäubert wurden (z. B. „Program U-FF004“).</summary>
+        public List<string> CleanedSlots { get; } = new();
     }
 
     public static class PackageService
@@ -99,6 +102,18 @@ namespace KronosPcg.Tools
                     $"{use.program.Id} {use.program.Name} uses Wave Sequence {use.sequence.Id} {use.sequence.Name}"));
             }
 
+            // Leere Plätze säubern (Reste alter Sounds mit Verweisen auf EXs und fremde Samples, siehe SlotCleaner).
+            // Gesäubert wird eine Kopie im Speicher; SaveFile schreibt sie mit neuen Prüfsummen in eine Zwischendatei.
+            result.CleanedSlots.AddRange(SlotCleaner.Clean(pcg, programBanks, waveBanks));
+            string cleanedFile = null;
+            if (result.CleanedSlots.Count > 0)
+            {
+                cleanedFile = Path.Combine(Path.GetTempPath(), "gesaeubert-" + Guid.NewGuid().ToString("N") + ".PCG");
+                pcg.FileName = cleanedFile;
+                pcg.SaveFile(true, true);
+                pcg = PcgFiles.Load(cleanedFile);
+            }
+
             var bytes = PartialPcgExporter.Export(pcg.Content, programBanks, combiBanks, waveBanks);
             File.WriteAllBytes(request.OutFile, bytes);
             result.Size = bytes.Length;
@@ -109,6 +124,8 @@ namespace KronosPcg.Tools
             // Gegenprobe: Teil-PCG einlesen und jede Bank Byte für Byte mit dem Original vergleichen.
             var written = PcgFiles.Load(request.OutFile);
             var problems = new List<string>();
+            problems.AddRange(PartialPcgExporter.ChecksumErrors(bytes).Select(chunk =>
+                Lang.T($"Prüfsumme falsch: {chunk}", $"Wrong checksum: {chunk}")));
             CompareBanks(pcg.ProgramBanks, written.ProgramBanks, programBanks, problems);
             CompareBanks(pcg.CombiBanks, written.CombiBanks, combiBanks, problems);
             if (waveBanks.Count > 0)
@@ -130,6 +147,39 @@ namespace KronosPcg.Tools
                         problems.Add($"{before[index].Id}: Wave Sequences {Print(before[index])} -> {Print(after[index])}");
                     }
                 }
+            }
+
+            // Gesäubert werden darf nur, was als leer gemeldet ist: Alle anderen Plätze müssen dem Original gleichen.
+            if (cleanedFile != null)
+            {
+                var original = PcgFiles.Load(request.File);
+                var cleanedIds = new HashSet<string>(result.CleanedSlots);
+                void Same(string kind, IBanks before, IBanks after, IEnumerable<string> bankIds)
+                {
+                    foreach (var bankId in bankIds)
+                    {
+                        var a = before.BankCollection.First(bank => bank.Id == bankId).Patches;
+                        var b = after.BankCollection.First(bank => bank.Id == bankId).Patches;
+                        for (var index = 0; index < a.Count; index++)
+                        {
+                            var changed = !a[index].PcgRoot.Content.AsSpan(a[index].ByteOffset, a[index].ByteLength)
+                                .SequenceEqual(b[index].PcgRoot.Content.AsSpan(b[index].ByteOffset, b[index].ByteLength));
+                            if (changed && !cleanedIds.Contains($"{kind} {a[index].Id}"))
+                            {
+                                problems.Add(Lang.T($"{a[index].Id} {a[index].Name}: beim Säubern verändert", $"{a[index].Id} {a[index].Name}: changed while cleaning"));
+                            }
+                        }
+                    }
+                }
+
+                Same("Program", original.ProgramBanks, pcg.ProgramBanks, programBanks);
+                Same("Combi", original.CombiBanks, pcg.CombiBanks, combiBanks);
+                if (waveBanks.Count > 0)
+                {
+                    Same("Wave Sequence", original.WaveSequenceBanks, pcg.WaveSequenceBanks, waveBanks);
+                }
+
+                File.Delete(cleanedFile);
             }
 
             if (problems.Count > 0)
